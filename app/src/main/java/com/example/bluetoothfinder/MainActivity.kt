@@ -211,7 +211,7 @@ fun TrackView(device: BleDevice?) {
             Spacer(Modifier.height(12.dp))
             Text(
                 when {
-                    heat > 0.8f -> "Mycket nära"
+                    heat > 0.8f -> "Mycket nära!"
                     heat > 0.5f -> "Närmre"
                     heat > 0.25f -> "I närheten"
                     else -> "Långt bort"
