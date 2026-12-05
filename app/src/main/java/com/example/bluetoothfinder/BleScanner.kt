@@ -15,6 +15,7 @@ data class BleDevice(
     val type: DeviceType,
     val manufacturer: String?,
     val rssi: Float,      // utjämnad signalstyrka (dBm)
+    val rawRssi: Int,     // senaste råa mätvärdet (dBm), används för riktning
     val lastSeen: Long
 )
 
@@ -61,6 +62,7 @@ class BleScanner(context: Context) {
                 type = type,
                 manufacturer = manufacturer,
                 rssi = smoothed,
+                rawRssi = result.rssi,
                 lastSeen = now
             )
             _devices.value = (_devices.value + (address to updated))

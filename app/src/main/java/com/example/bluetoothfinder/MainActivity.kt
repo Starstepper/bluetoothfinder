@@ -17,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -191,55 +193,68 @@ private fun DeviceRow(d: BleDevice, onClick: () -> Unit) {
 @Composable
 fun TrackView(device: BleDevice?) {
     var vibrate by remember { mutableStateOf(true) }
+    var showDirection by remember { mutableStateOf(false) }
     // -100 dBm = långt bort, -40 dBm = precis bredvid
     val heat = device?.let { ((it.rssi + 100f) / 60f).coerceIn(0f, 1f) }
 
     // Vibrerar tätare ju närmare du kommer; pausar om signalen försvinner
     ProximityVibration(if (vibrate) heat else null)
 
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        if (device == null || heat == null) {
-            Text("Signalen försvann – gå tillbaka dit du hade den.", color = Aero.TextDark)
-        } else {
-            DeviceOrb(device.type, device.manufacturer, size = 64.dp)
-            Spacer(Modifier.height(8.dp))
-            Text(device.subtitle(), color = Aero.TextMuted, fontSize = 14.sp)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                when {
-                    heat > 0.8f -> "Mycket nära!"
-                    heat > 0.5f -> "Närmre"
-                    heat > 0.25f -> "I närheten"
-                    else -> "Långt bort"
-                },
-                color = Aero.TextDark,
-                fontSize = 28.sp
-            )
-            Text(
-                DeviceClassifier.distanceLabel(device.rssi, device.type),
-                color = Aero.Link,
-                fontSize = 40.sp
-            )
-            Spacer(Modifier.height(16.dp))
-            AeroProgress(heat, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            Text("${device.rssi.toInt()} dBm", color = Aero.TextMuted, fontSize = 13.sp)
-            Spacer(Modifier.height(24.dp))
-            AeroButton(
-                text = if (vibrate) "Vibration: på" else "Vibration: av",
-                primary = vibrate,
-                onClick = { vibrate = !vibrate }
-            )
-            Spacer(Modifier.height(12.dp))
-            AeroButton(
-                text = "Kalibrera: enheten är 1 m bort",
-                primary = false,
-                onClick = { DeviceClassifier.calibrate(device.type, device.rssi) }
-            )
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (device == null || heat == null) {
+                Text("Signalen försvann – gå tillbaka dit du hade den.", color = Aero.TextDark)
+            } else {
+                DeviceOrb(device.type, device.manufacturer, size = 64.dp)
+                Spacer(Modifier.height(8.dp))
+                Text(device.subtitle(), color = Aero.TextMuted, fontSize = 14.sp)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    when {
+                        heat > 0.8f -> "Mycket nära!"
+                        heat > 0.5f -> "Närmre"
+                        heat > 0.25f -> "I närheten"
+                        else -> "Långt bort"
+                    },
+                    color = Aero.TextDark,
+                    fontSize = 28.sp
+                )
+                Text(
+                    DeviceClassifier.distanceLabel(device.rssi, device.type),
+                    color = Aero.Link,
+                    fontSize = 40.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                AeroProgress(heat, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Text("${device.rssi.toInt()} dBm", color = Aero.TextMuted, fontSize = 13.sp)
+                Spacer(Modifier.height(20.dp))
+
+                AeroButton(
+                    text = if (showDirection) "Dölj riktningspil" else "Visa riktningspil",
+                    primary = showDirection,
+                    onClick = { showDirection = !showDirection }
+                )
+                if (showDirection) {
+                    Spacer(Modifier.height(12.dp))
+                    DirectionPanel(device)
+                }
+                Spacer(Modifier.height(12.dp))
+                AeroButton(
+                    text = if (vibrate) "Vibration: på" else "Vibration: av",
+                    primary = vibrate,
+                    onClick = { vibrate = !vibrate }
+                )
+                Spacer(Modifier.height(12.dp))
+                AeroButton(
+                    text = "Kalibrera: enheten är 1 m bort",
+                    primary = false,
+                    onClick = { DeviceClassifier.calibrate(device.type, device.rssi) }
+                )
+            }
         }
     }
 }
