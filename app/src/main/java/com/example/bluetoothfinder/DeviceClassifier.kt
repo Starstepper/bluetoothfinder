@@ -4,7 +4,7 @@ import android.bluetooth.le.ScanRecord
 import android.os.ParcelUuid
 
 enum class DeviceType(val label: String) {
-    AIRTAG_FINDMY("AirTag / Find My"),
+    AIRTAG_FINDMY("AirTag"),
     AIRPODS("AirPods"),
     APPLE("Apple (övrig)"),
     SAMSUNG_ANDROID("Samsung / Android"),

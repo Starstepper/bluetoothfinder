@@ -29,12 +29,21 @@ class MainActivity : ComponentActivity() {
     // Prototypen siktar på Android 12+ (S25 kör Android 15)
     private val permissions = arrayOf(
         Manifest.permission.BLUETOOTH_SCAN,
-        Manifest.permission.ACCESS_FINE_LOCATION
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION // krävs av Android när man ber om FINE
     )
+
+    // Skanningen behöver BLUETOOTH_SCAN och exakt plats (grov plats räcker inte)
+    private fun hasScanPermissions() = listOf(
+        Manifest.permission.BLUETOOTH_SCAN,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ).all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-            if (result.values.all { it }) scanner.start()
+            if (hasScanPermissions()) scanner.start()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,10 +56,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        val granted = permissions.all {
-            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-        }
-        if (granted) scanner.start() else permissionLauncher.launch(permissions)
+        if (hasScanPermissions()) scanner.start() else permissionLauncher.launch(permissions)
     }
 
     override fun onStop() {
@@ -59,15 +65,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinderScreen(scanner: BleScanner) {
     val devices by scanner.devices.collectAsState()
     var selected by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf<Set<DeviceType>>(emptySet()) } // tom = visa alla
+    var hidden by remember { mutableStateOf<Set<String>>(emptySet()) }     // dolda denna session
 
     BackHandler(enabled = selected != null) { selected = null }
 
-    val visible = devices.values
+    val shown = devices.values.filter { it.address !in hidden }
+    val visible = shown
         .filter { filter.isEmpty() || it.type in filter }
         .sortedByDescending { it.rssi } // närmast först
 
@@ -83,7 +92,7 @@ fun FinderScreen(scanner: BleScanner) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(DeviceType.values().toList()) { type ->
-                        val count = devices.values.count { it.type == type }
+                        val count = shown.count { it.type == type }
                         AeroChip(
                             label = "${type.label} ($count)",
                             selected = type in filter,
@@ -91,6 +100,15 @@ fun FinderScreen(scanner: BleScanner) {
                                 filter = if (type in filter) filter - type else filter + type
                             }
                         )
+                    }
+                    if (hidden.isNotEmpty()) {
+                        item {
+                            AeroChip(
+                                label = "Visa dolda (${hidden.size})",
+                                selected = false,
+                                onClick = { hidden = emptySet() }
+                            )
+                        }
                     }
                 }
             }) else null,
@@ -101,7 +119,11 @@ fun FinderScreen(scanner: BleScanner) {
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(visible, key = { it.address }) { d ->
-                        DeviceRow(d, onClick = { selected = d.address })
+                        SwipeableDeviceRow(
+                            d,
+                            onClick = { selected = d.address },
+                            onDismiss = { hidden = hidden + d.address }
+                        )
                     }
                 }
             }
@@ -109,9 +131,39 @@ fun FinderScreen(scanner: BleScanner) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableDeviceRow(d: BleDevice, onClick: () -> Unit, onDismiss: () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value != SwipeToDismissBoxValue.Settled) {
+                onDismiss()
+                true
+            } else false
+        }
+    )
+    SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFD9593D))
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd)
+                    Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                Text("Dölj", color = Color.White, fontSize = 15.sp)
+            }
+        }
+    ) {
+        DeviceRow(d, onClick)
+    }
+}
+
 @Composable
 private fun DeviceRow(d: BleDevice, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
+    Column(Modifier.background(Color(0xFFFCFDFE)).clickable(onClick = onClick)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -138,26 +190,31 @@ private fun DeviceRow(d: BleDevice, onClick: () -> Unit) {
 
 @Composable
 fun TrackView(device: BleDevice?) {
+    var vibrate by remember { mutableStateOf(true) }
+    // -100 dBm = långt bort, -40 dBm = precis bredvid
+    val heat = device?.let { ((it.rssi + 100f) / 60f).coerceIn(0f, 1f) }
+
+    // Vibrerar tätare ju närmare du kommer; pausar om signalen försvinner
+    ProximityVibration(if (vibrate) heat else null)
+
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        if (device == null) {
+        if (device == null || heat == null) {
             Text("Signalen försvann – gå tillbaka dit du hade den.", color = Aero.TextDark)
         } else {
-            // -100 dBm = långt bort, -40 dBm = precis bredvid
-            val heat = ((device.rssi + 100f) / 60f).coerceIn(0f, 1f)
             DeviceOrb(device.type, device.manufacturer, size = 64.dp)
             Spacer(Modifier.height(8.dp))
             Text(device.subtitle(), color = Aero.TextMuted, fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
             Text(
                 when {
-                    heat > 0.8f -> "Mycket varmt!"
-                    heat > 0.5f -> "Varmt"
-                    heat > 0.25f -> "Ljummet"
-                    else -> "Kallt"
+                    heat > 0.8f -> "Mycket nära"
+                    heat > 0.5f -> "Närmre"
+                    heat > 0.25f -> "I närheten"
+                    else -> "Långt bort"
                 },
                 color = Aero.TextDark,
                 fontSize = 28.sp
@@ -172,6 +229,12 @@ fun TrackView(device: BleDevice?) {
             Spacer(Modifier.height(8.dp))
             Text("${device.rssi.toInt()} dBm", color = Aero.TextMuted, fontSize = 13.sp)
             Spacer(Modifier.height(24.dp))
+            AeroButton(
+                text = if (vibrate) "Vibration: på" else "Vibration: av",
+                primary = vibrate,
+                onClick = { vibrate = !vibrate }
+            )
+            Spacer(Modifier.height(12.dp))
             AeroButton(
                 text = "Kalibrera: enheten är 1 m bort",
                 primary = false,
